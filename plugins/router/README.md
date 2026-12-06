@@ -41,7 +41,7 @@ The terminal version also takes a pasted code if the browser can't hand the
 sign-in back on its own.
 
 `claude-route` lives in this plugin's `bin/` folder. Run it from there, or
-link it onto your PATH. It needs `jq`, `flock` and GNU `date`.
+link it onto your PATH. It needs `jq` and GNU coreutils (`date`, `stat`); on Windows, Git Bash has them.
 
 To keep some accounts out (a work account, say), list the allowed emails one
 per line in `~/.config/claude-route/allowed`.

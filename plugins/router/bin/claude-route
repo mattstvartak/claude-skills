@@ -29,7 +29,8 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$(realpath -m "$CLAUDE_CONFIG_DIR")" !=
 fi
 
 mkdir -p "$conf/limited"
-mkdir -p -m 700 "$conf/logins"
+# umask, not mkdir -m: Git Bash's mkdir fails its chmod on a new folder.
+(umask 077 && mkdir -p "$conf/logins")
 touch "$conf/accounts" "$conf/active"
 
 active() { cat "$conf/active"; }
@@ -85,10 +86,11 @@ lock() {
   done
   held+=("$dir")
 }
+# Releases the locks taken since held had $1 entries: all of them by default.
 unlock_all() {
   local d
-  for d in "${held[@]}"; do rmdir "$d" 2>/dev/null || true; done
-  held=()
+  for d in "${held[@]:${1:-0}}"; do rmdir "$d" 2>/dev/null || true; done
+  held=("${held[@]:0:${1:-0}}")
 }
 signin=""
 trap 'unlock_all; [ -z "$signin" ] || rm -rf "$signin"' EXIT
@@ -100,10 +102,12 @@ lock_claude() {
     lock "$home/.claude.lock" 60 && lock "$config.lock" 10
 }
 
+# The login goes in on stdin, not argv, so tokens stay out of the process list.
+# Not as --slurpfile /dev/stdin: Windows' native jq can't open that path.
 write_login() {
   (umask 077
-    jq --slurpfile l /dev/stdin '.claudeAiOauth = $l[0].claudeAiOauth' "$creds" > "$creds.route-tmp" <<< "$1"
-    jq --slurpfile l /dev/stdin '.oauthAccount = $l[0].oauthAccount' "$config" > "$config.route-tmp" <<< "$1")
+    jq --slurpfile f "$creds" '. as $l | $f[0] | .claudeAiOauth = $l.claudeAiOauth' > "$creds.route-tmp" <<< "$1"
+    jq --slurpfile f "$config" '. as $l | $f[0] | .oauthAccount = $l.oauthAccount' > "$config.route-tmp" <<< "$1")
   chmod --reference="$creds" "$creds.route-tmp"
   chmod --reference="$config" "$config.route-tmp"
   mv "$creds.route-tmp" "$creds"
@@ -120,10 +124,11 @@ use() {
 
   # Under Claude Code's locks a token refresh can't land between saving the outgoing
   # login and writing the new one.
+  local mark=${#held[@]}
   lock_claude
   [ -z "$from" ] || store "$from" "$(login_of "$creds" "$config")"
   write_login "$target"
-  unlock_all
+  unlock_all "$mark"
   echo "$1" > "$conf/active"
   echo "Switched from ${from:-nothing} to $1 ($(email_of "$target"))."
 }
@@ -145,8 +150,8 @@ is_limited() {
 }
 
 next() {
-  exec 9> "$conf/lock"
-  flock 9
+  # A mkdir lock, not flock: Git Bash and macOS have no flock. Held until exit.
+  lock "$conf/next.lock" 60
   # Every open session can ask at once; only the first one swaps.
   # shortcut: a 60s window, key it to the account if sessions start disagreeing.
   [ -f "$conf/last-switch" ] && [ $(( $(date +%s) - $(stat -c %Y "$conf/last-switch") )) -lt 60 ] &&

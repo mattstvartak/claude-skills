@@ -154,7 +154,7 @@
       "name": "router",
       "source": "./plugins/router",
       "description": "Switch a running Claude Code session between your stored Claude subscriptions with /route, and get asked to reroute when a usage window runs high.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "keywords": [
         "accounts",
         "subscription",
